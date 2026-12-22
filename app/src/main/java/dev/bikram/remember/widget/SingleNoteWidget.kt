@@ -18,6 +18,7 @@ import dev.bikram.remember.domain.checklist.ChecklistEditor
 import dev.bikram.remember.domain.checklist.EditableItem
 import dev.bikram.remember.ui.common.MarkdownBlockKind
 import dev.bikram.remember.ui.common.parseMarkdownLines
+import dev.bikram.remember.ui.common.tryParseMarkdownTable
 import dev.bikram.remember.ui.edit.DEFAULT_LIST_HEADER_SYMBOL
 import dev.bikram.remember.ui.edit.DEFAULT_NOTE_HEADER_SYMBOL
 import dev.bikram.remember.ui.edit.NoteIcon
@@ -618,8 +619,19 @@ internal fun singleNoteWidgetBodyLines(body: String): List<SingleNoteBodyLine> {
     if (body.isBlank()) return emptyList()
     val parsedLines = parseMarkdownLines(body)
     val result = ArrayList<SingleNoteBodyLine>(parsedLines.size)
-
-    for ((index, lineSyntax) in parsedLines.withIndex()) {
+    var index = 0
+    while (index < parsedLines.size) {
+        val table = tryParseMarkdownTable(parsedLines, body, index)
+        if (table != null) {
+            result.add(SingleNoteBodyLine.TextRow(text = table.header.joinToString(" | ") { stripWidgetInlineMarkdown(it.text) }.trim()))
+            table.rows.forEach { row ->
+                val rowText = row.joinToString(" | ") { stripWidgetInlineMarkdown(it.text) }.trim()
+                if (rowText.isNotBlank()) result.add(SingleNoteBodyLine.TextRow(text = rowText))
+            }
+            index = table.endLineIndexExclusive
+            continue
+        }
+        val lineSyntax = parsedLines[index]
         when (lineSyntax.kind) {
             MarkdownBlockKind.CodeFence -> Unit
             MarkdownBlockKind.Rule -> result.add(SingleNoteBodyLine.Divider)
@@ -687,6 +699,7 @@ internal fun singleNoteWidgetBodyLines(body: String): List<SingleNoteBodyLine> {
                 }
             }
         }
+        index++
     }
 
     return result

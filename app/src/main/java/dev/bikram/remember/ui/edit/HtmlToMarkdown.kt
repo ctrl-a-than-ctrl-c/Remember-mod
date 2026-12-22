@@ -10,7 +10,7 @@ package dev.bikram.remember.ui.edit
  *   (Google Docs marks bold with a style, not a tag);
  * - `[text](url)` for absolute links; an image becomes a link to it labelled with its alt text.
  *
- * Remember has no tables, so each row keeps its cell text as `a | b`. Scripts, styles, SVG icons,
+ * Tables become GFM-style Markdown tables (`| a | b |`). Scripts, styles, SVG icons,
  * form controls, and hidden elements are dropped. Returns an empty string when the HTML holds no
  * visible text.
  */
@@ -536,27 +536,40 @@ private class HtmlMarkdownRenderer {
         table: HtmlElement,
         styles: Set<InlineStyle>,
     ): List<String> {
-        val rows = mutableListOf<HtmlElement>()
+        data class TableRow(val header: Boolean, val cells: List<String>)
+        val rows = mutableListOf<TableRow>()
 
         fun collectRows(element: HtmlElement) {
             for (child in element.children) {
                 if (child !is HtmlElement || child.isSkipped) continue
                 if (child.tag == "tr") {
-                    rows += child
+                    val cellElements =
+                        child.children
+                            .filterIsInstance<HtmlElement>()
+                            .filter { cell -> !cell.isSkipped && (cell.tag == "td" || cell.tag == "th") }
+                    if (cellElements.isNotEmpty()) {
+                        rows +=
+                            TableRow(
+                                header = cellElements.all { it.tag == "th" },
+                                cells = cellElements.map { cell -> inlineLines(cell.children, styles).joinToString(" ").trim() },
+                            )
+                    }
                 } else if (child.tag != "table") {
                     collectRows(child)
                 }
             }
         }
         collectRows(table)
-        return rows.mapNotNull { row ->
-            val cells =
-                row.children
-                    .filterIsInstance<HtmlElement>()
-                    .filter { cell -> !cell.isSkipped && (cell.tag == "td" || cell.tag == "th") }
-                    .map { cell -> inlineLines(cell.children, styles).joinToString(" ").trim() }
-            cells.takeIf { it.any(String::isNotEmpty) }?.joinToString(" | ")
-        }
+        if (rows.isEmpty()) return emptyList()
+        val columnCount = rows.maxOf { it.cells.size }.coerceAtLeast(1)
+        fun normalized(cells: List<String>): List<String> = List(columnCount) { index -> cells.getOrElse(index) { "" }.replace('\n', ' ') }
+        val header = if (rows.first().header) rows.first() else TableRow(header = true, cells = List(columnCount) { "" })
+        val dataRows = if (rows.first().header) rows.drop(1) else rows
+        val lines = mutableListOf<String>()
+        lines += "| ${normalized(header.cells).joinToString(" | ")} |"
+        lines += "| ${List(columnCount) { "---" }.joinToString(" | ")} |"
+        dataRows.forEach { row -> lines += "| ${normalized(row.cells).joinToString(" | ")} |" }
+        return lines
     }
 
     /** One paragraph: inline nodes rendered to Markdown lines (split at `<br>`), trimmed. */

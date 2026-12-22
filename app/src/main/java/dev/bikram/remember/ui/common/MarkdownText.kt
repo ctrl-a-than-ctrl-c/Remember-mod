@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -57,6 +61,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
+
+import androidx.compose.ui.text.style.TextAlign
 import dev.bikram.remember.R
 import dev.bikram.remember.ui.components.RememberDropdownMenuItem
 import dev.bikram.remember.ui.feedback.LocalHapticEnabled
@@ -133,6 +139,23 @@ internal fun MarkdownText(
     ) {
         var lineIndex = 0
         while (lineIndex < blocks.size) {
+            val table = tryParseMarkdownTable(blocks, markdown, lineIndex)
+            if (table != null) {
+                MarkdownTableBlockView(
+                    table = table,
+                    style = style,
+                    styler = styler,
+                    includeLinkAnnotations = includeLinkAnnotations,
+                    onTextTap = onTextTap,
+                    onTextLongPress = onTextLongPress,
+                    onLinkClick = onLinkClick,
+                    onLinkLongPress = onLinkLongPress,
+                    onDateClick = onDateClick,
+                    onDateLongPress = onDateLongPress,
+                )
+                lineIndex = table.endLineIndexExclusive
+                continue
+            }
             val quoteLines = mutableListOf<String>()
             val quoteLineContentOffsets = mutableListOf<Int>()
             while (lineIndex < blocks.size) {
@@ -937,6 +960,144 @@ private fun MarkdownCodeBlock(
     }
 }
 
+@Composable
+private fun MarkdownTableBlockView(
+    table: MarkdownTableBlock,
+    style: TextStyle,
+    styler: MarkdownStyler,
+    includeLinkAnnotations: Boolean,
+    onTextTap: ((MarkdownTextTap) -> Unit)?,
+    onTextLongPress: ((MarkdownTextTap) -> Unit)?,
+    onLinkClick: ((MarkdownLinkInteraction) -> Unit)?,
+    onLinkLongPress: ((MarkdownLinkInteraction) -> Unit)?,
+    onDateClick: ((MarkdownDateInteraction) -> Unit)?,
+    onDateLongPress: ((MarkdownDateInteraction) -> Unit)?,
+) {
+    val borderColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)
+    val headerBackground = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f)
+    val cellMinWidth = 88.dp
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.35f),
+        shape = MaterialTheme.shapes.small,
+        border = androidx.compose.foundation.BorderStroke(1.dp, borderColor),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val minTableWidth = cellMinWidth * table.columnCount + 1.dp * (table.columnCount - 1).coerceAtLeast(0)
+            val scroll = rememberScrollState()
+            val tableWidth = if (minTableWidth < maxWidth) maxWidth else minTableWidth
+            Column(
+                modifier =
+                    Modifier
+                        .horizontalScroll(scroll)
+                        .width(tableWidth),
+            ) {
+                MarkdownTableRowView(
+                    cells = table.header,
+                    alignments = table.alignments,
+                    style = style.copy(fontWeight = FontWeight.SemiBold),
+                    styler = styler,
+                    includeLinkAnnotations = includeLinkAnnotations,
+                    onTextTap = onTextTap,
+                    onTextLongPress = onTextLongPress,
+                    onLinkClick = onLinkClick,
+                    onLinkLongPress = onLinkLongPress,
+                    onDateClick = onDateClick,
+                    onDateLongPress = onDateLongPress,
+                    cellMinWidth = cellMinWidth,
+                    fillWidth = true,
+                    modifier = Modifier.background(headerBackground),
+                )
+                table.rows.forEach { row ->
+                    HorizontalDivider(color = borderColor, modifier = Modifier.fillMaxWidth())
+                    MarkdownTableRowView(
+                        cells = row,
+                        alignments = table.alignments,
+                        style = style,
+                        styler = styler,
+                        includeLinkAnnotations = includeLinkAnnotations,
+                        onTextTap = onTextTap,
+                        onTextLongPress = onTextLongPress,
+                        onLinkClick = onLinkClick,
+                        onLinkLongPress = onLinkLongPress,
+                        onDateClick = onDateClick,
+                        onDateLongPress = onDateLongPress,
+                        cellMinWidth = cellMinWidth,
+                        fillWidth = true,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownTableRowView(
+    cells: List<MarkdownTableCell>,
+    alignments: List<MarkdownTableAlign>,
+    style: TextStyle,
+    styler: MarkdownStyler,
+    includeLinkAnnotations: Boolean,
+    onTextTap: ((MarkdownTextTap) -> Unit)?,
+    onTextLongPress: ((MarkdownTextTap) -> Unit)?,
+    onLinkClick: ((MarkdownLinkInteraction) -> Unit)?,
+    onLinkLongPress: ((MarkdownLinkInteraction) -> Unit)?,
+    onDateClick: ((MarkdownDateInteraction) -> Unit)?,
+    onDateLongPress: ((MarkdownDateInteraction) -> Unit)?,
+    cellMinWidth: Dp,
+    fillWidth: Boolean = false,
+    modifier: Modifier = Modifier,
+) {
+    Row(modifier = modifier.height(IntrinsicSize.Min)) {
+        for (column in alignments.indices) {
+            val cell = cells.getOrNull(column) ?: MarkdownTableCell("", 0, 0)
+            val textAlign =
+                when (alignments.getOrElse(column) { MarkdownTableAlign.Left }) {
+                    MarkdownTableAlign.Left -> TextAlign.Start
+                    MarkdownTableAlign.Center -> TextAlign.Center
+                    MarkdownTableAlign.Right -> TextAlign.End
+                }
+            Box(
+                modifier =
+                    if (fillWidth) {
+                        Modifier
+                            .weight(1f)
+                            .widthIn(min = cellMinWidth)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    } else {
+                        Modifier
+                            .widthIn(min = cellMinWidth)
+                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                    },
+            ) {
+                MarkdownInlineText(
+                    styler = styler,
+                    includeLinkAnnotations = includeLinkAnnotations,
+                    style = style.copy(textAlign = textAlign),
+                    modifier = Modifier.fillMaxWidth(),
+                    source = cell.text,
+                    sourceOffset = cell.contentStart,
+                    onTextTap = onTextTap,
+                    onTextLongPress = onTextLongPress,
+                    onLinkClick = onLinkClick,
+                    onLinkLongPress = onLinkLongPress,
+                    onDateClick = onDateClick,
+                    onDateLongPress = onDateLongPress,
+                )
+            }
+            if (column < alignments.lastIndex) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxHeight()
+                            .width(1.dp)
+                            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
+                )
+            }
+        }
+    }
+}
+
 internal sealed interface MarkdownInlineInteraction {
     data class Text(
         val markdownOffset: Int,
@@ -1082,7 +1243,36 @@ internal fun markdownCardPreview(
     val offsets = mutableListOf<Int>()
     val links = mutableListOf<MarkdownInlineLinkRange>()
     val dates = mutableListOf<MarkdownInlineDateRange>()
-    for (line in parseMarkdownLines(markdown)) {
+    val lines = parseMarkdownLines(markdown)
+    var lineIndex = 0
+    while (lineIndex < lines.size) {
+        val table = tryParseMarkdownTable(lines, markdown, lineIndex)
+        if (table != null) {
+            val tableRows = listOf(table.header) + table.rows
+            tableRows.forEachIndexed { rowIndex, row ->
+                val lineStartOffset = lines[table.startLineIndex + rowIndex].start
+                if (builder.length > 0) {
+                    builder.append('\n')
+                    offsets.add(lineStartOffset - 1)
+                }
+                row.forEachIndexed { columnIndex, cell ->
+                    if (columnIndex > 0) {
+                        builder.append(" | ")
+                        repeat(3) { offsets.add(lineStartOffset) }
+                    }
+                    val projection = MarkdownInlineProjection(cell.text)
+                    val visibleStart = builder.length
+                    builder.append(styler.renderInline(projection, includeLinkAnnotations))
+                    val interactions = MarkdownInlineInteractionBuilder(cell.text, cell.contentStart).build(projection)
+                    offsets.addAll(interactions.sourceOffsetByVisibleOffset.dropLast(1))
+                    links.addAll(interactions.links.map { it.copy(visibleStart = it.visibleStart + visibleStart, visibleEnd = it.visibleEnd + visibleStart) })
+                    dates.addAll(interactions.dates.map { it.copy(visibleStart = it.visibleStart + visibleStart, visibleEnd = it.visibleEnd + visibleStart) })
+                }
+            }
+            lineIndex = table.endLineIndexExclusive
+            continue
+        }
+        val line = lines[lineIndex]
         if (line.start > 0) {
             builder.append('\n')
             offsets.add(line.start - 1)
@@ -1108,6 +1298,7 @@ internal fun markdownCardPreview(
         offsets.addAll(interactions.sourceOffsetByVisibleOffset.dropLast(1))
         links.addAll(interactions.links.map { it.copy(visibleStart = it.visibleStart + visibleStart, visibleEnd = it.visibleEnd + visibleStart) })
         dates.addAll(interactions.dates.map { it.copy(visibleStart = it.visibleStart + visibleStart, visibleEnd = it.visibleEnd + visibleStart) })
+        lineIndex++
     }
     offsets.add(markdown.length)
     return MarkdownRenderedContent(

@@ -161,7 +161,7 @@ class HtmlToMarkdownTest {
     fun lineBreaksTablesAndClipboardFragmentMarkers() {
         assertEquals("line one\nline two", htmlToMarkdown("<p>line one<br>line two</p>"))
         assertEquals(
-            "Name | Qty\nMilk | 2",
+            "| Name | Qty |\n| --- | --- |\n| Milk | 2 |",
             htmlToMarkdown("<table><thead><tr><th>Name</th><th>Qty</th></tr></thead><tbody><tr><td>Milk</td><td>2</td></tr></tbody></table>"),
         )
         assertEquals(

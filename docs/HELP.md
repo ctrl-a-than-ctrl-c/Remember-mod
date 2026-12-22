@@ -23,11 +23,11 @@ Pictures appear as cover images on cards and in reminder notifications. Attachme
 Notes support Markdown-style formatting, including:
 - Headings, **bold**, *italic*, <u>underline</u>, and ~~strikethrough~~
 - Bulleted, numbered, and checklist lists
-- Quotes, `inline-code`, code blocks, links, and dividers
+- Quotes, `inline-code`, code blocks, links, dividers, and tables
 
 Notifications preserve your note's Markdown formatting — alongside its cover image if one is set.
 
-Text copied from a web page, email, or document keeps its formatting when pasted into a note, except for tables. Text dragged in from another app, or pasted from your keyboard's clipboard suggestions, arrives as plain text.
+Text copied from a web page, email, or document keeps its formatting when pasted into a note, including simple tables. Text dragged in from another app, or pasted from your keyboard's clipboard suggestions, arrives as plain text.
 
 **Date chips**
 Date chips are tappable dates, such as `08/15/2027`, that you can add anywhere in a note. They help you keep track of dates without setting a full reminder.

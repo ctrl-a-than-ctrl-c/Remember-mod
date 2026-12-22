@@ -171,8 +171,34 @@ private class MarkdownPreviewTransformationBuilder(
 
     private fun collectMarkdownRanges() {
         val syntax = parseMarkdownDocument(source)
-        for (line in syntax.lines) {
-            if (line.contentStart > line.start) hiddenRanges.add(HiddenRange(line.start, line.contentStart))
+        val tableLineRanges = mutableListOf<IntRange>()
+        var tableLineIndex = 0
+        while (tableLineIndex < syntax.lines.size) {
+            val table = dev.bikram.remember.ui.common.tryParseMarkdownTable(syntax.lines, source, tableLineIndex)
+            if (table != null) {
+                val headerLine = syntax.lines[table.startLineIndex]
+                val separatorLine = syntax.lines[table.startLineIndex + 1]
+                tableLineRanges += table.startLineIndex until table.endLineIndexExclusive
+                if (separatorLine.start < separatorLine.end) {
+                    styleRanges.add(MarkdownStyleRange(separatorLine.start, separatorLine.end, styler.quoteSpanStyle))
+                }
+                for (cell in table.header) {
+                    if (cell.contentStart < cell.contentEnd) {
+                        styleRanges.add(MarkdownStyleRange(cell.contentStart, cell.contentEnd, styler.boldSpanStyle))
+                    }
+                }
+                // keep line markers untouched; table remains editable as markdown
+                tableLineIndex = table.endLineIndexExclusive
+                continue
+            }
+            tableLineIndex++
+        }
+        for ((index, line) in syntax.lines.withIndex()) {
+            if (tableLineRanges.any { index in it } && line.kind == MarkdownBlockKind.Plain) {
+                // Header/separator/data rows: no prefix hiding, just inline styling below.
+            } else if (line.contentStart > line.start) {
+                hiddenRanges.add(HiddenRange(line.start, line.contentStart))
+            }
             when (line.kind) {
                 MarkdownBlockKind.Heading -> styleRanges.add(MarkdownStyleRange(line.contentStart, line.end, styler.headingSpanStyle(line.headingLevel)))
                 MarkdownBlockKind.Checklist -> {

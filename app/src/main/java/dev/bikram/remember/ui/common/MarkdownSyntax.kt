@@ -63,6 +63,144 @@ internal val MarkdownHorizontalRuleLineRegex = Regex("""^ {0,3}-{3,}[ \t]*$""")
 internal val MarkdownCodeFenceLineRegex = Regex("""^\s*```\s*$""")
 internal val MarkdownLinkRegex = Regex("""\[([^\]\r\n]+)]\(([^)\r\n]+)\)""")
 
+internal enum class MarkdownTableAlign { Left, Center, Right }
+
+internal data class MarkdownTableCell(
+    val text: String,
+    val contentStart: Int,
+    val contentEnd: Int,
+)
+
+internal data class MarkdownTableBlock(
+    val header: List<MarkdownTableCell>,
+    val alignments: List<MarkdownTableAlign>,
+    val rows: List<List<MarkdownTableCell>>,
+    val startLineIndex: Int,
+    val endLineIndexExclusive: Int,
+) {
+    val columnCount: Int get() = alignments.size
+}
+
+private val MarkdownTableSeparatorCellRegex = Regex("""^:?\-{3,}:?$""")
+
+private fun splitMarkdownTableRow(line: String): List<String>? {
+    if (!line.contains('|')) return null
+    var start = 0
+    var end = line.length
+    if (start < end && line[start] == '|') start++
+    if (end > start && line[end - 1] == '|' && !isEscapedPipe(line, end - 1)) end--
+    if (end < start) return null
+    val cells = mutableListOf<String>()
+    val current = StringBuilder()
+    var index = start
+    var inCode = false
+    while (index < end) {
+        val ch = line[index]
+        if (ch == '`') inCode = !inCode
+        if (ch == '|' && !inCode && !isEscapedPipe(line, index)) {
+            cells += current.toString()
+            current.setLength(0)
+            index++
+            continue
+        }
+        current.append(ch)
+        index++
+    }
+    cells += current.toString()
+    return cells
+}
+
+private fun isEscapedPipe(line: String, index: Int): Boolean {
+    var backslashes = 0
+    var i = index - 1
+    while (i >= 0 && line[i] == '\\') {
+        backslashes++
+        i--
+    }
+    return backslashes % 2 == 1
+}
+
+private fun parseMarkdownTableSeparator(line: String): List<MarkdownTableAlign>? {
+    val cells = splitMarkdownTableRow(line) ?: return null
+    if (cells.isEmpty()) return null
+    val alignments = mutableListOf<MarkdownTableAlign>()
+    for (cell in cells) {
+        val trimmed = cell.trim()
+        if (!MarkdownTableSeparatorCellRegex.matches(trimmed)) return null
+        val left = trimmed.startsWith(':')
+        val right = trimmed.endsWith(':')
+        alignments += when {
+            left && right -> MarkdownTableAlign.Center
+            right -> MarkdownTableAlign.Right
+            else -> MarkdownTableAlign.Left
+        }
+    }
+    return alignments
+}
+
+private fun parseMarkdownTableRowCells(
+    source: String,
+    line: MarkdownLineSyntax,
+    columnCount: Int,
+): List<MarkdownTableCell>? {
+    val text = source.substring(line.start, line.end)
+    val rawCells = splitMarkdownTableRow(text) ?: return null
+    val lineHadOuterPipe = text.firstOrNull() == '|' || text.lastOrNull() == '|'
+    val cells = rawCells.take(columnCount).toMutableList()
+    if (cells.size < columnCount) {
+        if (cells.isEmpty() && !lineHadOuterPipe) return null
+        while (cells.size < columnCount) cells += ""
+    }
+    var cursor = 0
+    if (cursor < text.length && text[cursor] == '|') cursor++
+    val result = ArrayList<MarkdownTableCell>(columnCount)
+    for (index in 0 until columnCount) {
+        val raw = cells[index]
+        val rawStart = cursor
+        val rawEnd = rawStart + raw.length
+        val leading = raw.indexOfFirst { !it.isWhitespace() }.let { if (it < 0) raw.length else it }
+        val trailing = raw.indexOfLast { !it.isWhitespace() }.let { if (it < 0) -1 else it }
+        val contentStart = line.start + rawStart + leading
+        val contentEnd = if (trailing >= leading) line.start + rawStart + trailing + 1 else contentStart
+        val trimmed = if (trailing >= leading) raw.substring(leading, trailing + 1) else ""
+        result += MarkdownTableCell(trimmed, contentStart, contentEnd)
+        cursor = rawEnd
+        if (index < columnCount - 1 && cursor < text.length && text[cursor] == '|') cursor++
+    }
+    return result
+}
+
+internal fun tryParseMarkdownTable(
+    lines: List<MarkdownLineSyntax>,
+    source: String,
+    startIndex: Int,
+): MarkdownTableBlock? {
+    if (startIndex < 0 || startIndex + 1 >= lines.size) return null
+    val headerLine = lines[startIndex]
+    val separatorLine = lines[startIndex + 1]
+    if (headerLine.kind != MarkdownBlockKind.Plain || separatorLine.kind != MarkdownBlockKind.Plain) return null
+    val alignments = parseMarkdownTableSeparator(source.substring(separatorLine.start, separatorLine.end)) ?: return null
+    val header = parseMarkdownTableRowCells(source, headerLine, alignments.size) ?: return null
+    val rows = mutableListOf<List<MarkdownTableCell>>()
+    var index = startIndex + 2
+    while (index < lines.size) {
+        val line = lines[index]
+        if (line.kind != MarkdownBlockKind.Plain) break
+        val lineText = source.substring(line.start, line.end)
+        if (lineText.isBlank() || !lineText.contains('|')) break
+        val row = parseMarkdownTableRowCells(source, line, alignments.size) ?: break
+        rows += row
+        index++
+    }
+    return MarkdownTableBlock(
+        header = header,
+        alignments = alignments,
+        rows = rows,
+        startLineIndex = startIndex,
+        endLineIndexExclusive = index,
+    )
+}
+
 internal fun String.normalizeMarkdownLineEndings(): String {
     val firstCarriageReturn = indexOf('\r')
     if (firstCarriageReturn < 0) return this
